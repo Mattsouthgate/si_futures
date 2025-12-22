@@ -5,7 +5,8 @@ Author: Claude & Bob
 Date: December 2024
 """
 
-from flask import Flask, jsonify, render_template
+import os
+from flask import Flask, jsonify, render_template, send_from_directory
 from flask_cors import CORS
 import yfinance as yf
 import pandas as pd
@@ -19,6 +20,13 @@ import random
 
 app = Flask(__name__)
 CORS(app)
+
+
+# @app.route('/favicon.ico')
+# def favicon():
+#     return send_from_directory(os.path.join(app.root_path, 'static'),
+#                             'favicon.ico', mimetype='image/vnd.microsoft.icon')
+
 
 # ============ CONFIGURATION ============
 

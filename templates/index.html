@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Silver Pattern Monitor</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
     <style>
         @keyframes pulse-yellow { 
             0%, 100% { background-color: rgb(254, 249, 195); } 
@@ -21,7 +21,6 @@
     <script>
         let lastPatternCount = 0;
         let candleChart = null;
-        let candleSeries = null;
         let chartData = [];
 
         function toggleDemo() {
@@ -36,81 +35,111 @@
 
         function createChart(data) {
             const container = document.getElementById('candleChart');
-            if (!container || !chartData || chartData.length === 0) return;
 
-            // Create chart only once
-            if (!candleChart) {
-                candleChart = LightweightCharts.createChart(container, {
-                    width: container.clientWidth,
-                    height: 400,
-                    layout: {
-                        background: { color: '#ffffff' },
-                        textColor: '#333',
-                    },
-                    grid: {
-                        vertLines: { color: '#f0f0f0' },
-                        horzLines: { color: '#f0f0f0' },
-                    },
-                    rightPriceScale: {
-                        borderVisible: false,
-                    },
-                    timeScale: {
-                        borderVisible: false,
-                        timeVisible: true,
-                        secondsVisible: false,
-                    },
-                });
-
-                candleSeries = candleChart.addCandlestickSeries({
-                    upColor: '#22c55e',
-                    downColor: '#ef4444',
-                    borderUpColor: '#22c55e',
-                    borderDownColor: '#ef4444',
-                    wickUpColor: '#22c55e',
-                    wickDownColor: '#ef4444',
-                });
-
-                // Handle window resize
-                window.addEventListener('resize', () => {
-                    if (candleChart && container) {
-                        candleChart.applyOptions({ width: container.clientWidth });
-                    }
-                });
+            if (!container || !chartData || chartData.length === 0) {
+                return;
             }
 
-            // Convert data to Lightweight Charts format
-            const candleData = chartData.map((d, i) => ({
-                time: Math.floor(Date.now() / 1000) - (chartData.length - i) * 60, // 1-minute candles
-                open: d.o,
-                high: d.h,
-                low: d.l,
-                close: d.c
+            // Convert data to ApexCharts format
+            const seriesData = chartData.map((d, i) => ({
+                x: new Date(Date.now() - (chartData.length - i) * 60000), // 1-minute candles
+                y: [d.o, d.h, d.l, d.c] // [open, high, low, close]
             }));
 
-            // Update data without recreating
-            candleSeries.setData(candleData);
-
-            // Add pattern markers
+            // Add pattern annotations
+            const annotations = [];
             if (data.patterns && data.patterns.length > 0) {
-                const markers = [];
                 data.patterns.forEach(p => {
                     const color = p.status === 'CONFIRMED' ? '#22c55e' :
                                   p.status === 'FAILED' ? '#ef4444' : '#eab308';
-                    const shape = (p.type.includes('BULLISH') || p.type === 'HAMMER') ? 'arrowUp' : 'arrowDown';
 
-                    markers.push({
-                        time: candleData[candleData.length - 1].time,
-                        position: shape === 'arrowUp' ? 'belowBar' : 'aboveBar',
-                        color: color,
-                        shape: shape,
-                        text: p.type.replace(/_/g, ' ')
+                    annotations.push({
+                        x: seriesData[seriesData.length - 1].x.getTime(),
+                        borderColor: color,
+                        label: {
+                            borderColor: color,
+                            style: {
+                                color: '#fff',
+                                background: color,
+                            },
+                            text: p.type.replace(/_/g, ' ')
+                        }
                     });
                 });
-                candleSeries.setMarkers(markers);
             }
 
-            // Fit content
-            candleChart.timeScale().fitContent();
+            // Check if chart needs to be recreated (container was destroyed by page re-render)
+            const needsRecreate = candleChart && !container.querySelector('.apexcharts-canvas');
+
+            if (needsRecreate) {
+                candleChart.destroy();
+                candleChart = null;
+            }
+
+            // Create chart if it doesn't exist
+            if (!candleChart) {
+                const options = {
+                    series: [{
+                        name: 'Price',
+                        data: seriesData
+                    }],
+                    chart: {
+                        type: 'candlestick',
+                        height: 400,
+                        animations: {
+                            enabled: false
+                        },
+                        toolbar: {
+                            show: false
+                        }
+                    },
+                    plotOptions: {
+                        candlestick: {
+                            colors: {
+                                upward: '#22c55e',
+                                downward: '#ef4444'
+                            }
+                        }
+                    },
+                    xaxis: {
+                        type: 'datetime',
+                        labels: {
+                            format: 'HH:mm'
+                        }
+                    },
+                    yaxis: {
+                        opposite: true,
+                        tooltip: {
+                            enabled: true
+                        },
+                        labels: {
+                            formatter: function(val) {
+                                return '$' + val.toFixed(2);
+                            }
+                        }
+                    },
+                    annotations: {
+                        xaxis: annotations
+                    },
+                    grid: {
+                        borderColor: '#f0f0f0'
+                    }
+                };
+
+                candleChart = new ApexCharts(container, options);
+                candleChart.render();
+            } else {
+                // Update existing chart without recreating
+                candleChart.updateSeries([{
+                    data: seriesData
+                }]);
+
+                // Update annotations
+                candleChart.clearAnnotations();
+                if (annotations.length > 0) {
+                    candleChart.addXaxisAnnotation(annotations[0]);
+                }
+            }
         }
         
         function updateDashboard() {
@@ -127,9 +156,17 @@
                             x: i, o: c.open, h: c.high, l: c.low, c: c.close
                         }));
                     }
-                    
+
                     renderPage(data);
-                    setTimeout(() => createChart(data), 100);
+
+                    // Wait for DOM to be ready, then create chart
+                    setTimeout(() => {
+                        try {
+                            createChart(data);
+                        } catch (e) {
+                            console.error('Chart error:', e);
+                        }
+                    }, 200);
                 })
                 .catch(err => {
                     document.getElementById('root').innerHTML = 
@@ -182,7 +219,7 @@
                 
                 '<div class="bg-white rounded-lg shadow-md mb-6 p-6">' +
                 '<div class="mb-4"><h2 class="text-lg font-semibold text-gray-800">Live Price Chart</h2></div>' +
-                '<div id="candleChart"></div></div>' +
+                '<div id="candleChart" style="height: 400px;"></div></div>' +
                 
                 '<div class="grid grid-cols-4 gap-4 mb-6">' +
                 '<div class="bg-white rounded-lg shadow p-4"><div class="text-sm text-gray-500">Total</div><div class="text-2xl font-bold text-gray-800">' + data.stats.total + '</div></div>' +
