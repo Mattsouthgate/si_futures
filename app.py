@@ -43,7 +43,7 @@ def toggle_demo():
 @app.route('/api/stats')
 def get_stats():
     """Return detailed pattern statistics"""
-    conn = sqlite3.connect('patterns.db')
+    conn = sqlite3.connect(config.DB_PATH)
     c = conn.cursor()
     
     c.execute('''SELECT pattern_type, 

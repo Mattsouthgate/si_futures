@@ -1,11 +1,13 @@
 # ============ STATISTICS ============
 
 import sqlite3
+
+import config
 import state
 
 def update_stats():
     """Update statistics from database"""
-    conn = sqlite3.connect('patterns.db')
+    conn = sqlite3.connect(config.DB_PATH)
     c = conn.cursor()
     
     c.execute("SELECT COUNT(*) FROM patterns")

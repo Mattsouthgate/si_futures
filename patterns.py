@@ -39,10 +39,17 @@ def detect_patterns(df):
     
     return patterns_found
 
+def is_confirmed(entry_price, current_price, direction):
+    """Confirmation rule: a move of more than $0.10 in the pattern's direction"""
+    price_change = current_price - entry_price
+    if direction == 'BULLISH':
+        return price_change > 0.10
+    return price_change < -0.10
+
 def track_confirmation(pattern_id, entry_price, direction):
     """Track pattern for 40 seconds (4 x 10-second candles) to determine confirmation"""
     time.sleep(40)
-    
+
     try:
         # Get current price after 40 seconds
         if config.DEMO_MODE:
@@ -50,37 +57,33 @@ def track_confirmation(pattern_id, entry_price, direction):
         else:
             ticker = yf.Ticker("SI=F")
             current_price = ticker.info.get('regularMarketPrice', entry_price)
-        
+
         price_change = current_price - entry_price
-        
-        # Confirmation rules: $0.10 move in expected direction
-        if direction == 'BULLISH':
-            confirmed = price_change > 0.10
-        else:
-            confirmed = price_change < -0.10
-        
+        confirmed = is_confirmed(entry_price, current_price, direction)
+        status = 'CONFIRMED' if confirmed else 'FAILED'
+
         # Update database
-        conn = sqlite3.connect('patterns.db')
+        conn = sqlite3.connect(config.DB_PATH)
         c = conn.cursor()
         c.execute('''UPDATE patterns
                      SET status = ?, confirmation_time = 40, price_change = ?
                      WHERE id = ?''',
-                  ('CONFIRMED' if confirmed else 'FAILED', price_change, pattern_id))
+                  (status, price_change, pattern_id))
         conn.commit()
         conn.close()
-        
+
         # Update in-memory data
         for p in state.current_data['patterns']:
             if p['id'] == pattern_id:
-                p['status'] = 'CONFIRMED' if confirmed else 'FAILED'
+                p['status'] = status
                 p['confirmationTime'] = 40
                 p['priceChange'] = round(price_change, 2)
                 break
-        
+
         stats.update_stats()
-        
+
         status_symbol = "✓" if confirmed else "✗"
-        print(f"{status_symbol} Pattern {pattern_id} {p['status']}: {direction} ${entry_price} → ${current_price} ({price_change:+.2f})")
-        
+        print(f"{status_symbol} Pattern {pattern_id} {status}: {direction} ${entry_price} → ${current_price} ({price_change:+.2f})")
+
     except Exception as e:
         print(f"Error tracking confirmation for pattern {pattern_id}: {e}")
